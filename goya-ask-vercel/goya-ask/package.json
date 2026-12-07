@@ -1,0 +1,12 @@
+{
+  "name": "goya-ask",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Goya Ask: sesiones en vivo con QR del ecosistema GOYA (OIT Colombia)",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-config.mjs",
+    "dev": "node scripts/build-config.mjs && npx --yes serve public -l 3000"
+  },
+  "engines": { "node": ">=18" }
+}

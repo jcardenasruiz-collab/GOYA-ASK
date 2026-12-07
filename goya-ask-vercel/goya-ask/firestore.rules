@@ -1,0 +1,110 @@
+rules_version = '2';
+
+// ======================================================================
+//  Goya Ask · reglas de seguridad de Firestore
+//
+//  Perfiles:
+//   - Administrador principal: el correo que escribes en SUPER_ADMINS.
+//   - Administrador: gestiona usuarios (perfil, vigencia, estado) y ve todas las sesiones.
+//   - Instructor ("moderador"): crea y presenta solo sus propias sesiones.
+//   - Participante: entra de forma anónima con el QR; solo se une y responde.
+//
+//  Un usuario solo tiene acceso si está ACTIVO y la fecha actual del servidor
+//  está entre su fecha de inicio (validFrom) y su fecha de finalización (validUntil).
+//
+//  ⚠️  ANTES DE PUBLICAR: cambia el correo de SUPER_ADMINS por el tuyo
+//      (en minúsculas) y escribe el mismo en GOYA_CONFIG.superAdmins (index.html).
+// ======================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function SUPER_ADMINS() { return ['tucorreo@gmail.com']; }
+
+    function signedIn()   { return request.auth != null; }
+    function provider()   { return request.auth.token.firebase.sign_in_provider; }
+    // Cuenta real: Google (correo verificado) o usuario y contraseña creados por un administrador.
+    function realUser()   { return signedIn() && provider() != 'anonymous'
+                                   && (request.auth.token.email_verified == true || provider() == 'password'); }
+    function myEmail()    { return request.auth.token.email.lower(); }
+    function memberPath() { return /databases/$(database)/documents/members/$(myEmail()); }
+    function isSuper()    { return realUser() && myEmail() in SUPER_ADMINS(); }
+    function vigente(m)   { return m.active == true
+                                   && request.time.toMillis() >= m.validFrom
+                                   && request.time.toMillis() <= m.validUntil; }
+    function isMember()   { return realUser() && exists(memberPath()) && vigente(get(memberPath()).data); }
+    function isAdmin()    { return isSuper() || (isMember() && get(memberPath()).data.role == 'admin'); }
+    function canModerate(){ return isAdmin() || isMember(); }
+
+    function eventData(code) { return get(/databases/$(database)/documents/events/$(code)).data; }
+    function manages(code)   { return isAdmin() || (canModerate() && eventData(code).ownerUid == request.auth.uid); }
+
+    function validMember(email) {
+      let d = request.resource.data;
+      return email == email.lower()
+          && d.email == email
+          && d.username is string && d.username.size() > 0
+          && d.name is string
+          && d.role in ['admin', 'moderador']
+          && d.active is bool
+          && d.validFrom is number && d.validUntil is number && d.validUntil >= d.validFrom
+          && d.startDate is string && d.endDate is string;
+    }
+
+    // ---------- Usuarios (id del documento = correo de acceso en minúsculas) ----------
+    match /members/{email} {
+      allow read: if isAdmin() || (realUser() && email == myEmail());
+      allow create: if isAdmin() && validMember(email)
+                    && (email != myEmail() || (request.resource.data.role == 'admin' && vigente(request.resource.data)));
+      allow update: if (isAdmin() && validMember(email)
+                         // nadie puede quitarse a sí mismo el perfil, el estado o la vigencia
+                         && (email != myEmail() || (request.resource.data.role == 'admin' && vigente(request.resource.data))))
+                    // cada usuario solo puede registrar su fecha de último ingreso
+                    || (realUser() && email == myEmail()
+                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin'])
+                         && request.resource.data.lastLogin is number);
+      allow delete: if isAdmin() && email != myEmail();
+    }
+
+    // ---------- Solicitudes de acceso (id = uid de quien la pide) ----------
+    match /requests/{uid} {
+      allow read: if isAdmin() || (signedIn() && uid == request.auth.uid);
+      allow create, update: if realUser() && uid == request.auth.uid
+                            && request.resource.data.uid == uid
+                            && request.resource.data.email == myEmail();
+      allow delete: if isAdmin() || (signedIn() && uid == request.auth.uid);
+    }
+
+    // ---------- Sesiones ----------
+    match /events/{code} {
+      allow get: if signedIn();
+      allow list: if isAdmin() || (canModerate() && resource.data.ownerUid == request.auth.uid);
+      allow create: if canModerate()
+                    && request.resource.data.ownerUid == request.auth.uid
+                    && request.resource.data.code == code;
+      allow update: if (isAdmin() || (canModerate() && resource.data.ownerUid == request.auth.uid))
+                    && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if isAdmin() || (canModerate() && resource.data.ownerUid == request.auth.uid);
+
+      match /participants/{uid} {
+        allow read: if (signedIn() && uid == request.auth.uid) || manages(code);
+        allow create, update: if signedIn() && uid == request.auth.uid
+                              && request.resource.data.uid == request.auth.uid
+                              && request.resource.data.nick is string
+                              && request.resource.data.nick.size() <= 24
+                              && eventData(code).status != 'finalizada';
+        allow delete: if manages(code);
+      }
+
+      match /answers/{answerId} {
+        allow read: if (signedIn() && resource.data.uid == request.auth.uid) || manages(code);
+        allow create, update: if signedIn()
+                              && request.resource.data.uid == request.auth.uid
+                              && answerId == request.auth.uid + '_' + request.resource.data.qid
+                              && request.resource.data.qid == eventData(code).current
+                              && eventData(code).open == true
+                              && (!(request.resource.data.v is string) || request.resource.data.v.size() <= 280);
+        allow delete: if manages(code);
+      }
+    }
+  }
+}

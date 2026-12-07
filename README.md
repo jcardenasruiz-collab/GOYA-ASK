@@ -29,7 +29,7 @@ goya-ask/
 └── .gitignore
 ```
 
-La configuración de Firebase **no se escribe en el código**: se guarda en las variables de entorno de Vercel, y en cada despliegue `build-config.mjs` crea `public/config.js` con ellas. Si faltan las variables, la app se publica en modo demostración.
+La configuración de Firebase **no se escribe en el código**: se guarda en las variables de entorno de Vercel, y en cada despliegue `build-config.mjs` crea `public/config.js` con ellas. Si faltan las variables, la app muestra la pantalla «Falta la configuración» con la lista de lo que hay que definir.
 
 ---
 
@@ -37,7 +37,7 @@ La configuración de Firebase **no se escribe en el código**: se guarda en las 
 
 | Perfil | Cómo entra | Qué puede hacer |
 |---|---|---|
-| **Administrador principal** | Su correo está escrito en `firestore.rules` y en la variable `GOYA_SUPER_ADMINS` de Vercel | Todo lo del administrador. Es el primer administrador y no se le puede quitar el acceso desde la app. |
+| **Administrador principal** (`jcardenasruiz`) | Su usuario está en la variable `GOYA_SUPER_ADMINS` de Vercel y en `firestore.rules`; su cuenta se crea una sola vez en Firebase Authentication | Todo lo del administrador. Es el primer administrador y no se le puede quitar el acceso desde la app. |
 | **Administrador** | Usuario y contraseña (o Google, si su usuario es un correo de Google) | Crea usuarios con contraseña, perfil y vigencia; los edita, desactiva o elimina; aprueba solicitudes; importa usuarios desde Google Sheets; descarga la lista completa de usuarios; ve, edita y presenta todas las sesiones. |
 | **Instructor** | Igual | Crea, edita, presenta y exporta **solo sus propias** sesiones, y puede cambiar su contraseña. |
 | **Persona sin acceso** | Solo con Google | Ve "Aún no tienes acceso" y puede pedirlo con un botón. |
@@ -52,7 +52,7 @@ La configuración de Firebase **no se escribe en el código**: se guarda en las 
 
 Si falla el punto 2 o el 3, la persona ve un mensaje claro: "Tu acceso está desactivado", "Tu acceso aún no comienza" o "Tu acceso venció". La validación de estado y fechas está **también en las reglas de Firestore**, que se ejecutan en los servidores de Google con la hora del servidor. Por eso no sirve cambiar la hora del computador ni modificar la página.
 
-**Nombres de usuario:** un usuario como `jcardenas` se guarda internamente en Firebase como `jcardenas@TU-PROYECTO.firebaseapp.com`, un dominio de tu propio proyecto al que nunca se envían correos. La persona solo escribe `jcardenas`. Si el usuario es un correo de Google, la persona también puede entrar con "Continuar con Google".
+**Nombres de usuario:** un usuario como `jcardenasruiz` se guarda internamente en Firebase como `jcardenasruiz@TU-PROYECTO.firebaseapp.com`, un dominio de tu propio proyecto al que nunca se envían correos. La persona solo escribe `jcardenas`. Si el usuario es un correo de Google, la persona también puede entrar con "Continuar con Google".
 
 **Contraseñas:** el administrador asigna la contraseña al crear el usuario (con un botón para generar una segura) y se la entrega por un canal seguro. Cada usuario puede cambiar la suya en **Cuenta → Cambiar mi contraseña**. Para asignar una nueva a quien la olvidó:
 - Si su usuario es un correo, en **Editar usuario** hay un botón **Enviar correo para restablecerla**.
@@ -75,7 +75,7 @@ Si falla el punto 2 o el 3, la persona ve un mensaje claro: "Tu acceso está des
 En **Compilación → Authentication → Comenzar → Método de acceso**:
 1. **Correo electrónico/contraseña** (obligatorio): activa solo la primera opción.
 2. **Anónimo** (obligatorio): es para los participantes del QR.
-3. **Google** (opcional): para tu primer ingreso como administrador principal y para Google Sheets.
+3. **Google** (opcional): para usuarios cuyo usuario sea un correo de Google y para importar o exportar con Google Sheets.
 
 En **Authentication → Configuración → Dominios autorizados**, haz clic en **Agregar dominio** y agrega:
 - `TU-PROYECTO.vercel.app`, la dirección que te dará Vercel (paso 3). Puedes agregarla después del primer despliegue.
@@ -85,10 +85,12 @@ Sin esto, el inicio de sesión con Google falla con el error `auth/unauthorized-
 
 ### 2.3 Crear la base de datos y publicar las reglas
 1. Ve a **Compilación → Firestore Database → Crear base de datos**, elige la ubicación **`southamerica-east1` (São Paulo)** y el **modo de producción**.
-2. Abre el archivo `firestore.rules` y cambia `tucorreo@gmail.com` por **tu correo**, en minúsculas:
+2. Abre el archivo `firestore.rules` y cambia las **dos líneas marcadas**, reemplazando `TU-PROYECTO` por el ID de tu proyecto (el mismo de `authDomain`):
    ```
-   function SUPER_ADMINS() { return ['tucorreo@gmail.com']; }
+   function AUTH_DOMAIN()  { return 'TU-PROYECTO.firebaseapp.com'; }
+   function SUPER_ADMINS() { return ['jcardenasruiz@TU-PROYECTO.firebaseapp.com']; }
    ```
+   Si no estás seguro de los valores, haz primero el despliegue en Vercel (paso 3): su registro muestra estas dos líneas ya listas para copiar.
 3. En **Firestore Database → Reglas**, borra lo que haya, pega **todo** el contenido de `firestore.rules` y haz clic en **Publicar**.
 
 ### 2.4 Habilitar Google Sheets (opcional, para importar y exportar)
@@ -129,7 +131,7 @@ Antes de desplegar, despliega **Environment Variables** y agrega una por una. Lo
 | `GOYA_FIREBASE_APP_ID` | `appId` | `1:1234567890:web:abc123` |
 | `GOYA_FIREBASE_STORAGE_BUCKET` | `storageBucket` (opcional) | `goya-ask-1a2b3.appspot.com` |
 | `GOYA_FIREBASE_MESSAGING_SENDER_ID` | `messagingSenderId` (opcional) | `1234567890` |
-| `GOYA_SUPER_ADMINS` | Tu correo; el **mismo** de `firestore.rules`. Varios, separados por comas | `tucorreo@gmail.com` |
+| `GOYA_SUPER_ADMINS` | Usuario del administrador principal. Varios, separados por comas | `jcardenasruiz` |
 | `GOYA_PUBLIC_URL` | Opcional: solo si usas dominio propio; es la dirección que va en el QR | `https://ask.goya-oit.org` |
 
 En el archivo `.env.example` está la misma lista.
@@ -137,15 +139,25 @@ En el archivo `.env.example` está la misma lista.
 ### 3.4 Desplegar
 1. Haz clic en **Deploy**. En menos de un minuto verás **Congratulations** y la dirección, por ejemplo `https://goya-ask.vercel.app`.
 2. En los registros del despliegue (**Deployments → el despliegue → Building**) debe aparecer:
-   `✅ config.js generado para el proyecto Firebase "goya-ask-1a2b3".`
+   ```
+   ✅ config.js generado para el proyecto Firebase "goya-ask-1a2b3".
+   📋 Copia estas dos líneas en firestore.rules (Firebase → Firestore → Reglas):
+       function AUTH_DOMAIN()  { return 'goya-ask-1a2b3.firebaseapp.com'; }
+       function SUPER_ADMINS() { return ['jcardenasruiz@goya-ask-1a2b3.firebaseapp.com']; }
+   👤 Crea al administrador en Firebase → Authentication → Agregar usuario con el correo jcardenasruiz@goya-ask-1a2b3.firebaseapp.com
+   ```
+   Usa esas líneas en el paso 2.3 si aún no publicaste las reglas.
    Si en cambio dice `Faltan variables…`, revisa los nombres en **Settings → Environment Variables** y vuelve a desplegar desde **Deployments → ⋯ → Redeploy**. Las variables solo se aplican en despliegues nuevos.
 3. Si no lo hiciste antes, agrega esa dirección `.vercel.app` en los **Dominios autorizados** de Firebase (paso 2.2).
 
 ### 3.5 Primer ingreso
-1. Abre la dirección de Vercel y haz clic en **Continuar con Google** con el correo de administrador principal. Quedarás como administrador automáticamente.
-   Sin Google: crea tu cuenta en *Firebase → Authentication → Usuarios → Agregar usuario* con ese correo y una contraseña, y entra escribiendo el correo en "Usuario".
-2. En **Administración**, crea los usuarios con **Nuevo usuario** o impórtalos desde Google Sheets.
-3. Prueba con tu celular: crea una sesión, preséntala y escanea el QR.
+1. **Crea la cuenta del administrador principal (una sola vez).** En *Firebase → Authentication → Usuarios → Agregar usuario*:
+   - **Correo:** `jcardenasruiz@TU-PROYECTO.firebaseapp.com`, el mismo que muestra el registro de Vercel.
+   - **Contraseña:** la que se entregó por un canal privado. Por seguridad, **no la escribas en este README ni en el repositorio**.
+2. Abre la dirección de Vercel y entra con el usuario **`jcardenasruiz`** y esa contraseña. La primera vez, Goya Ask te registra como administrador principal, con vigencia hasta 2099.
+3. Cambia la contraseña en **Cuenta → Cambiar mi contraseña** y, si quieres, escribe tu nombre completo con el ícono ✏️ de tu fila en **Administración**.
+4. En **Administración**, crea los usuarios con **Nuevo usuario** o impórtalos desde Google Sheets.
+5. Prueba con tu celular: crea una sesión, preséntala y escanea el QR o escribe el código en la página principal.
 
 ---
 
@@ -174,12 +186,20 @@ npx vercel --prod     # publica en producción
 - Las contraseñas las gestiona Firebase Authentication, nunca la app ni la base de datos.
 - Los permisos y la vigencia de cada usuario los validan las reglas de Firestore en los servidores de Google.
 
-## 8. Modo demostración
-Si las variables de Firebase no están definidas en Vercel, la app se publica en modo demostración: funciona sola en el navegador para probarla. Todas las cuentas de prueba usan la contraseña **Goya2026\***:
+## 8. Si ya habías desplegado una versión anterior
+La versión anterior funcionaba en **modo demostración**: guardaba todo solo en el navegador de quien la abría. Por eso los celulares no encontraban las sesiones al escanear el QR o escribir el código. Para pasar a esta versión:
+1. Reemplaza en GitHub los archivos de esta carpeta (como mínimo `public/index.html`, `scripts/build-config.mjs` y `firestore.rules`).
+2. Completa la parte de Firebase (paso 2) y las variables de entorno en Vercel (paso 3.3).
+3. Vuelve a desplegar desde **Deployments → ⋯ → Redeploy**.
+4. Haz el **primer ingreso** (paso 3.5).
 
-| Usuario | Perfil | Para ver |
-|---|---|---|
-| `jcardenas` | Administrador (Javier Cárdenas) | Gestión de usuarios, vigencias y todas las sesiones |
-| `arojas` | Instructor (Andrés Rojas) | Solo sus propias sesiones |
-| `mherrera` | Instructor con acceso vencido | El bloqueo por fecha de finalización |
-| `lgomez` | Instructor que aún no inicia | El bloqueo por fecha de inicio |
+Los datos de ejemplo de la versión anterior (usuarios, sesiones y respuestas de prueba) vivían solo en el navegador y no pasan a esta versión: Goya Ask arranca limpio.
+
+## 9. Solución de problemas
+| Lo que ves | Qué hacer |
+|---|---|
+| «Falta la configuración» | Faltan variables en Vercel. Defínelas (paso 3.3) y vuelve a desplegar. |
+| «Usuario o contraseña incorrectos» con `jcardenasruiz` | Verifica que la cuenta exista en *Authentication → Usuarios* con el correo exacto `jcardenasruiz@TU-PROYECTO.firebaseapp.com`. |
+| Entra, pero dice «Aún no tienes acceso» o se queda en «Revisando tu acceso…» | Las dos líneas de `firestore.rules` no coinciden con tu proyecto o las reglas no se publicaron. |
+| El celular dice «No encontramos la sesión» | Revisa que el método **Anónimo** esté activo en Authentication y que el código sea el de una sesión existente. |
+| «Continuar con Google» muestra `auth/unauthorized-domain` | Agrega el dominio de Vercel en *Authentication → Configuración → Dominios autorizados*. |
